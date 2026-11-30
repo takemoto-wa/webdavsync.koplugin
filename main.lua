@@ -249,10 +249,22 @@ end
 
 local function get_doc_digest(ui)
     if not ui.doc_settings then return nil end
-    local d = ui.doc_settings:readSetting("partial_md5_checksum")
-    if type(d) == "string" and d ~= "" then return d end
     local file = ui.document and ui.document.file
     if not file then return nil end
+    local d = ui.doc_settings:readSetting("partial_md5_checksum")
+    -- KOReader only computes partial_md5_checksum when the sidecar has none.
+    -- A sidecar copied from another book keeps that book's checksum forever,
+    -- which makes two different books share one cloud record. Re-derive the
+    -- checksum from the actual file and repair the sidecar when it disagrees.
+    local actual = util.partialMD5(file)
+    if actual and d ~= actual then
+        logger.info("webdavsync: sidecar checksum mismatch, correcting",
+                    tostring(d), actual)
+        ui.doc_settings:saveSetting("partial_md5_checksum", actual)
+        pcall(function() ui.doc_settings:flush() end)
+        d = actual
+    end
+    if type(d) == "string" and d ~= "" then return d end
     local _, name = util.splitFilePathName(file)
     if not name then return nil end
     return md5(name)
